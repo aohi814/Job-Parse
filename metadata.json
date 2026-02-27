@@ -1,0 +1,5 @@
+{
+  "name": "JD Form Analyzer",
+  "description": "Extracts and analyzes application form fields from job description URLs using Gemini AI.",
+  "requestFramePermissions": []
+}
