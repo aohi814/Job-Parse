@@ -21,6 +21,7 @@ export default function App() {
   const [analyzed, setAnalyzed] = useState(false);
   const [mode, setMode] = useState<'url' | 'html'>('url');
   const [rawHtml, setRawHtml] = useState('');
+  const [userContext, setUserContext] = useState('');
 
   /**
    * Highly optimized pre-processor that extracts only text labels associated with inputs.
@@ -40,8 +41,16 @@ export default function App() {
       if (!input) return;
 
       const type = (input.getAttribute('type') || input.tagName).toLowerCase();
-      // We are looking for text-heavy fields, so we can be selective
-      if (['hidden', 'submit', 'button', 'checkbox', 'radio', 'file'].includes(type)) return;
+      
+      // STRICT FILTER: Only allow text-based input fields
+      const isTextBased = type === 'textarea' || 
+                         type === 'text' || 
+                         type === 'email' || 
+                         type === 'url' || 
+                         type === 'tel' || 
+                         type === 'number';
+                         
+      if (!isTextBased) return;
 
       // Find the most likely label text
       let labelText = '';
@@ -98,21 +107,29 @@ export default function App() {
       let tools: any[] = [];
 
       const behavioralFocusInstruction = `
-        FOCUS: Identify and extract ONLY deep behavioral, technical, or complex experience-based questions.
+        STRICT RULE: Only extract questions that are EXPLICITLY present in the provided source and associated with TEXT-BASED input fields (text or textarea). 
+        DO NOT extract dropdowns, checkboxes, radio buttons, or file uploads.
+        DO NOT invent, hallucinate, or suggest common questions that are not actually on the page.
+        If no behavioral questions are found, return an empty list.
+
+        FOCUS: Identify and extract ONLY behavioral, technical, or experience-based questions that require a written response.
+        IGNORE: Standard profile info (Name, Email, Phone, Address, LinkedIn/GitHub URLs, Gender, Race, Veteran status).
         
-        IGNORE & EXCLUDE:
-        1. Standard profile info (Name, Email, Phone, Address, LinkedIn/GitHub URLs, Gender, Race, Veteran status).
-        2. Simple quantitative questions (Years of experience, notice period, compensation expectations, salary requirements).
-        3. Simple Yes/No or binary choice questions (e.g., "Are you authorized to work?", "Do you need sponsorship?", "Will you relocate?").
-        4. Short-answer administrative or screening questions.
-        
-        Target high-impact, open-ended questions like:
+        Target questions like:
         - "What projects have you lead or contributed to...?"
         - "Describe a time when...?"
         - "How do you handle...?"
-        - "What is your experience with [complex technology]...?"
+        - "What is your experience with...?"
         
-        These are typically associated with 'textarea' or long 'text' inputs that require a narrative response.
+        These MUST be associated with 'textarea' or 'text' inputs.
+
+        PERSONALIZATION: 
+        Use the following USER CONTEXT to tailor the 'suggestedAnswer' for each question. 
+        If the context is provided, weave these specific experiences into the answers. 
+        If no context is provided, generate a high-quality generic senior-level answer.
+
+        USER CONTEXT:
+        ${userContext || "No specific context provided. Use generic senior-level expertise."}
       `;
 
       if (mode === 'url') {
@@ -245,6 +262,18 @@ export default function App() {
               </button>
             </div>
 
+            <div className="mb-8">
+              <label className="block text-xs font-bold uppercase tracking-wider text-black/40 mb-2">
+                Your Experience & Projects (Optional)
+              </label>
+              <textarea
+                placeholder="Briefly describe your key projects, tech stack, and achievements. This helps AI generate personalized answers..."
+                value={userContext}
+                onChange={(e) => setUserContext(e.target.value)}
+                className="w-full p-4 bg-white border border-black/10 rounded-2xl shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all text-sm min-h-[120px]"
+              />
+            </div>
+
             <form onSubmit={handleAnalyze} className="relative group">
               {mode === 'url' ? (
                 <>
@@ -325,79 +354,91 @@ export default function App() {
               </div>
 
               <div className="grid gap-6">
-                {fields.map((field, idx) => {
-                  const showSection = idx === 0 || field.section !== fields[idx - 1].section;
-                  
-                  return (
-                    <React.Fragment key={idx}>
-                      {showSection && field.section && (
-                        <div className="mt-8 mb-2">
-                          <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-black/30 border-b border-black/5 pb-2">
-                            {field.section}
-                          </h4>
-                        </div>
-                      )}
-                      <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: idx * 0.05 }}
-                        className="bg-white border border-black/5 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow"
-                      >
-                        <div className="flex flex-col md:flex-row md:items-start gap-6">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-2">
-                              <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                                field.required ? 'bg-red-50 text-red-600' : 'bg-black/5 text-black/40'
-                              }`}>
-                                {field.required ? 'Required' : 'Optional'}
-                              </span>
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-600">
-                                {field.type}
-                              </span>
-                            </div>
-                            <h4 className="text-lg font-medium mb-1 leading-tight">
-                              {field.label}
+                {fields.length === 0 ? (
+                  <div className="bg-white border border-dashed border-black/10 rounded-2xl p-12 text-center">
+                    <AlertCircle size={32} className="mx-auto mb-4 text-black/20" />
+                    <p className="text-sm text-black/40 font-medium">
+                      No behavioral or technical questions were found on this page.
+                    </p>
+                    <p className="text-[10px] text-black/30 mt-2 uppercase tracking-wider">
+                      The AI only extracts complex questions, ignoring standard profile fields.
+                    </p>
+                  </div>
+                ) : (
+                  fields.map((field, idx) => {
+                    const showSection = idx === 0 || field.section !== fields[idx - 1].section;
+                    
+                    return (
+                      <React.Fragment key={idx}>
+                        {showSection && field.section && (
+                          <div className="mt-8 mb-2">
+                            <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-black/30 border-b border-black/5 pb-2">
+                              {field.section}
                             </h4>
-                            
-                            {field.description && (
-                              <p className="text-xs text-black/40 mb-3 italic">
-                                {field.description}
-                              </p>
-                            )}
-                            
-                            {field.options && field.options.length > 0 && (
-                              <div className="flex flex-wrap gap-2 mb-4">
-                                {field.options.map((opt, i) => (
-                                  <span key={i} className="text-xs bg-black/5 px-2 py-1 rounded-md text-black/60">
-                                    {opt}
-                                  </span>
-                                ))}
+                          </div>
+                        )}
+                        <motion.div
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: idx * 0.05 }}
+                          className="bg-white border border-black/5 rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow"
+                        >
+                          <div className="flex flex-col md:flex-row md:items-start gap-6">
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-2">
+                                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
+                                  field.required ? 'bg-red-50 text-red-600' : 'bg-black/5 text-black/40'
+                                }`}>
+                                  {field.required ? 'Required' : 'Optional'}
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-600">
+                                  {field.type}
+                                </span>
                               </div>
-                            )}
-                          </div>
-
-                          <div className="md:w-1/2 bg-emerald-50/50 border border-emerald-100 rounded-xl p-4 relative group/answer">
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
-                                <ChevronRight size={12} /> Suggested Answer
-                              </span>
-                              <button 
-                                onClick={() => copyToClipboard(field.suggestedAnswer)}
-                                className="text-emerald-600 hover:text-emerald-800 p-1 rounded-md hover:bg-emerald-100 transition-colors opacity-0 group-hover/answer:opacity-100"
-                                title="Copy to clipboard"
-                              >
-                                <ClipboardCopy size={14} />
-                              </button>
+                              <h4 className="text-lg font-medium mb-1 leading-tight">
+                                {field.label}
+                              </h4>
+                              
+                              {field.description && (
+                                <p className="text-xs text-black/40 mb-3 italic">
+                                  {field.description}
+                                </p>
+                              )}
+                              
+                              {field.options && field.options.length > 0 && (
+                                <div className="flex flex-wrap gap-2 mb-4">
+                                  {field.options.map((opt, i) => (
+                                    <span key={i} className="text-xs bg-black/5 px-2 py-1 rounded-md text-black/60">
+                                      {opt}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            <p className="text-sm text-emerald-900/80 leading-relaxed italic">
-                              "{field.suggestedAnswer}"
-                            </p>
+
+                            <div className="md:w-1/2 bg-emerald-50/50 border border-emerald-100 rounded-xl p-4 relative group/answer">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
+                                  <ChevronRight size={12} /> Suggested Answer
+                                </span>
+                                <button 
+                                  onClick={() => copyToClipboard(field.suggestedAnswer)}
+                                  className="text-emerald-600 hover:text-emerald-800 p-1 rounded-md hover:bg-emerald-100 transition-colors opacity-0 group-hover/answer:opacity-100"
+                                  title="Copy to clipboard"
+                                >
+                                  <ClipboardCopy size={14} />
+                                </button>
+                              </div>
+                              <p className="text-sm text-emerald-900/80 leading-relaxed italic">
+                                "{field.suggestedAnswer}"
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      </motion.div>
-                    </React.Fragment>
-                  );
-                })}
+                        </motion.div>
+                      </React.Fragment>
+                    );
+                  })
+                )}
               </div>
             </motion.section>
           )}
